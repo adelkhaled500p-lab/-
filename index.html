@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1f6f5c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>قايمة المنتجات</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;background:#f4f1ec;color:#222;padding-bottom:90px}
+header{background:#1f6f5c;color:#fff;padding:18px 16px;position:sticky;top:0;z-index:5}
+header h1{margin:0;font-size:20px}
+header p{margin:4px 0 0;font-size:13px;opacity:.85}
+#list{padding:12px;display:grid;gap:10px;max-width:640px;margin:0 auto}
+.item{background:#fff;border-radius:14px;display:flex;align-items:center;gap:12px;padding:10px;box-shadow:0 1px 3px #0002}
+.item img,.ph{width:72px;height:72px;border-radius:10px;object-fit:cover;background:#ddd;flex:none}
+.ph{display:flex;align-items:center;justify-content:center;font-size:26px;color:#999}
+.name{flex:1;font-size:17px;font-weight:600;word-break:break-word}
+.item.done .name{text-decoration:line-through;color:#888}
+.item.done img{opacity:.5}
+.chk{width:34px;height:34px;flex:none;accent-color:#1f6f5c}
+.acts{display:flex;flex-direction:column;gap:6px}
+.acts button{border:0;background:#eee;border-radius:8px;padding:6px 10px;font-size:13px}
+.acts .del{background:#fde4e1;color:#b3261e}
+.acts .del.sure{background:#b3261e;color:#fff}
+#empty{text-align:center;color:#777;padding:40px 16px}
+#fab{position:fixed;bottom:20px;inset-inline-start:20px;background:#1f6f5c;color:#fff;border:0;border-radius:30px;padding:16px 22px;font-size:17px;box-shadow:0 3px 10px #0004;z-index:6}
+#sheet{position:fixed;inset:0;background:#0007;display:none;align-items:flex-end;z-index:10}
+#sheet.open{display:flex}
+#form{background:#fff;width:100%;border-radius:18px 18px 0 0;padding:18px;max-width:640px;margin:0 auto}
+#form h2{margin:0 0 12px;font-size:18px}
+#form input[type=text]{width:100%;padding:12px;font-size:17px;border:1px solid #ccc;border-radius:10px}
+#pick{display:block;margin:12px 0;padding:14px;border:2px dashed #1f6f5c;color:#1f6f5c;border-radius:12px;text-align:center;font-size:16px}
+#prev{display:none;width:100%;max-height:220px;object-fit:contain;border-radius:10px;margin-bottom:10px;background:#eee}
+.row{display:flex;gap:10px}
+.row button{flex:1;padding:13px;font-size:16px;border:0;border-radius:10px}
+#save{background:#1f6f5c;color:#fff}
+#cancel{background:#eee}
+#msg{color:#b3261e;font-size:13px;min-height:16px;margin:6px 0}
+</style>
+</head>
+<body>
+<header><h1>قايمة المنتجات</h1><p id="count"></p></header>
+<div id="list"></div>
+<div id="empty" hidden>لسه مفيش منتجات. دوس "إضافة منتج".</div>
+<button id="fab" type="button">＋ إضافة منتج</button>
+<div id="sheet"><div id="form">
+<h2 id="ftitle">منتج جديد</h2>
+<input type="text" id="fname" placeholder="اسم المنتج" maxlength="120">
+<label id="pick" for="ffile">📷 اختار صورة من الجاليري</label>
+<input type="file" id="ffile" accept="image/*" hidden>
+<img id="prev" alt="">
+<div id="msg"></div>
+<div class="row"><button type="button" id="save">حفظ</button><button type="button" id="cancel">إلغاء</button></div>
+</div></div>
+<script>
+(function(){
+var DB='shoplist',ST='items',db=null,items=[],editing=null,newPhoto=null,mem=false;
+function $(i){return document.getElementById(i)}
+function open(){return new Promise(function(res){
+ try{var r=indexedDB.open(DB,1);
+ r.onupgradeneeded=function(){r.result.createObjectStore(ST,{keyPath:'id'})};
+ r.onsuccess=function(){db=r.result;res()};
+ r.onerror=function(){mem=true;res()};
+ }catch(e){mem=true;res()}})}
+function all(){return new Promise(function(res){
+ if(!db)return res([]);
+ var q=db.transaction(ST).objectStore(ST).getAll();
+ q.onsuccess=function(){res(q.result||[])};q.onerror=function(){res([])}})}
+function put(it){return new Promise(function(res,rej){
+ if(!db)return res();
+ var t=db.transaction(ST,'readwrite');t.objectStore(ST).put(it);
+ t.oncomplete=res;t.onerror=function(){rej(t.error)}})}
+function del(id){return new Promise(function(res){
+ if(!db)return res();
+ var t=db.transaction(ST,'readwrite');t.objectStore(ST).delete(id);t.oncomplete=res;t.onerror=res})}
+function resize(file){return new Promise(function(res,rej){
+ var u=URL.createObjectURL(file),im=new Image();
+ im.onload=function(){var m=520,s=Math.min(1,m/Math.max(im.width,im.height));
+  var c=document.createElement('canvas');c.width=Math.round(im.width*s);c.height=Math.round(im.height*s);
+  c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);
+  res(c.toDataURL('image/jpeg',0.78))};
+ im.onerror=function(){URL.revokeObjectURL(u);rej()};im.src=u})}
+function render(){
+ var l=$('list');l.innerHTML='';
+ items.sort(function(a,b){return a.done-b.done||a.created-b.created});
+ items.forEach(function(it){
+  var d=document.createElement('div');d.className='item'+(it.done?' done':'');
+  var cb=document.createElement('input');cb.type='checkbox';cb.className='chk';cb.checked=!!it.done;
+  cb.onchange=function(){it.done=cb.checked?1:0;save(it)};
+  var p;if(it.photo){p=document.createElement('img');p.src=it.photo;p.alt=''}else{p=document.createElement('div');p.className='ph';p.textContent='🛍'}
+  var n=document.createElement('div');n.className='name';n.textContent=it.name;
+  var a=document.createElement('div');a.className='acts';
+  var e=document.createElement('button');e.type='button';e.textContent='تعديل';e.onclick=function(){openForm(it)};
+  var x=document.createElement('button');x.type='button';x.className='del';x.textContent='مسح';
+  x.onclick=function(){if(x.classList.contains('sure')){items=items.filter(function(i){return i!==it});del(it.id).then(render)}else{x.classList.add('sure');x.textContent='متأكد؟';setTimeout(function(){x.classList.remove('sure');x.textContent='مسح'},3000)}};
+  a.appendChild(e);a.appendChild(x);
+  d.appendChild(cb);d.appendChild(p);d.appendChild(n);d.appendChild(a);l.appendChild(d)});
+ var got=items.filter(function(i){return i.done}).length;
+ $('count').textContent=items.length?('جبت '+got+' من '+items.length):'';
+ $('empty').hidden=items.length>0}
+function save(it){return put(it).catch(function(){alert('مقدرتش أحفظ، المساحة ممكن تكون ممتلية')}).then(render)}
+function openForm(it){editing=it||null;newPhoto=null;$('msg').textContent='';
+ $('ftitle').textContent=it?'تعديل المنتج':'منتج جديد';$('fname').value=it?it.name:'';$('ffile').value='';
+ var pr=$('prev');if(it&&it.photo){pr.src=it.photo;pr.style.display='block'}else{pr.removeAttribute('src');pr.style.display='none'}
+ $('sheet').classList.add('open');setTimeout(function(){$('fname').focus()},50)}
+function close(){$('sheet').classList.remove('open')}
+$('fab').onclick=function(){openForm(null)};
+$('cancel').onclick=close;
+$('ffile').onchange=function(){var f=this.files&&this.files[0];if(!f)return;
+ resize(f).then(function(d){newPhoto=d;var pr=$('prev');pr.src=d;pr.style.display='block';$('msg').textContent=''}).catch(function(){$('msg').textContent='الصورة دي مش راضية تفتح، جرب غيرها'})};
+$('save').onclick=function(){var nm=$('fname').value.trim();
+ if(!nm){$('msg').textContent='اكتب اسم المنتج';return}
+ if(editing){editing.name=nm;if(newPhoto)editing.photo=newPhoto;save(editing).then(close)}
+ else{var it={id:Date.now()+'-'+Math.random().toString(36).slice(2,7),name:nm,photo:newPhoto,done:0,created:Date.now()};items.push(it);save(it).then(close)}};
+open().then(all).then(function(r){items=r;render();
+ if(mem)$('count').textContent='التخزين مش شغال في المتصفح ده، الحاجات مش هتتحفظ';
+ if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()});
+})();
+</script>
+</body>
+</html>
